@@ -621,6 +621,7 @@ define build-wasm-rts
 	  for f in $(EMCC_GNAT_C_FILES); do cp -p $(GNAT_SRC)/$$f $(1)/adainclude/ || exit 1; done; \
 	  cp -p $(RTS_SRC)/gnarl/sfp/s-reldel.ads    $(1)/adainclude/; \
 	  cp -p $(AWP_SRC)/rtl/c/text_io_emcc_shim.c $(1)/adainclude/; \
+	  cp -p $(GNAT_SRC)/targext.c $(1)/adainclude/; \
 	else \
 	  cp -p $(AWP_SRC)/rtl/s-memory__wasm.adb $(1)/adainclude/s-memory.adb; \
 	  $(call cp-units,$(1),$(AWP_SRC)/rtl,$(AWP_RTL_TLSF_ONLY_UNITS)); \
@@ -713,7 +714,10 @@ define build-wasm-rts
 	    ../adainclude/argv.c -o argv.o && \
 	  echo ">>> Compile exit.c (emcc)" && \
 	  $(EMCC) -c -O2 -DIN_RTS -DSTANDALONE -I../adainclude \
-	    ../adainclude/exit.c -o exit.o \
+	    ../adainclude/exit.c -o exit.o && \
+	  echo ">>> Compile targext.c (emcc)" && \
+	  $(EMCC) -c -O2 -DIN_RTS -DSTANDALONE -I../adainclude \
+	    ../adainclude/targext.c -o targext.o \
 	    || exit 1; \
 	fi
 	# WASI host C support: same files as emcc, compiled against wasi-libc.
@@ -723,7 +727,6 @@ define build-wasm-rts
 	  cp -p $(AWP_SRC)/rtl/c/wasi_stubs/wasi_missing.h $(1)/adainclude/; \
 	  cp -p $(AWP_SRC)/rtl/c/wasi_stubs/wasi_missing.c $(1)/adainclude/; \
 	  cp -p $(AWP_SRC)/rtl/c/wasi_stubs/wasi_argv.c $(1)/adainclude/; \
-	  cp -p $(GNAT_SRC)/targext.c $(1)/adainclude/; \
 	  cd $(1)/adalib && \
 	  WICC="$(WASI_CC) --target=wasm32-wasip1 --sysroot=$(WASI_SYSROOT) -O2 \
 	    -D_WASI_EMULATED_SIGNAL -include wasi_missing.h \

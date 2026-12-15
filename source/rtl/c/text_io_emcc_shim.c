@@ -197,3 +197,83 @@ void __gnat_dup2 (int oldfd, int newfd)
 {
   (void) __gnat_dup2_int (oldfd, newfd);
 }
+
+/* ---- sysdep.c, env.c and cio.c pieces, for the emcc and WASI runtimes ---- */
+
+#include <poll.h>
+
+/* Must match the value in sysdep.c (Ada.Calendar checks for it).  */
+long __gnat_invalid_tzoff = 259273;
+
+/* Ada.Directories.Name_Case_Kind: Case_Sensitive.  */
+int __gnat_name_case_equivalence (void) { return 1; }
+
+/* Get_Immediate (File, Item, Available).  As in sysdep.c, only a terminal may
+   have no input ready: for it, return at once with Available False.  Only the
+   descriptor is polled, so input already buffered in the FILE is seen on the
+   next blocking read.  Emscripten has no terminal to poll: its isatty is true
+   for any standard stream, even a pipe, and poll fails under NODERAWFS.  */
+
+void
+getc_immediate_nowait (FILE *stream, int *ch, int *end_of_file, int *avail)
+{
+  *ch = 0;
+  *end_of_file = 0;
+  *avail = 0;
+
+#ifndef __EMSCRIPTEN__
+  if (isatty (fileno (stream)))
+    {
+      struct pollfd p = { .fd = fileno (stream), .events = POLLIN };
+
+      if (poll (&p, 1, 0) <= 0)   /* nothing ready, or an error */
+        return;
+    }
+#endif
+
+  *ch = getc (stream);
+  if (*ch == EOF)
+    {
+      *ch = 0;
+      *end_of_file = 1;
+    }
+  else
+    *avail = 1;
+}
+
+extern char **environ;
+
+char **__gnat_environ (void) { return environ; }
+void __gnat_unsetenv (char *name) { unsetenv (name); }
+
+void
+__gnat_clearenv (void)
+{
+  while (environ != 0 && environ[0] != 0)
+    {
+      char *eq = strchr (environ[0], '=');
+      size_t n = eq != 0 ? (size_t) (eq - environ[0]) : strlen (environ[0]);
+      char *name = malloc (n + 1);
+
+      if (name == 0)
+        break;
+      memcpy (name, environ[0], n);
+      name[n] = '\0';
+      if (unsetenv (name) != 0)
+        {
+          free (name);
+          break;
+        }
+      free (name);
+    }
+}
+
+/* GNAT.IO (cio.c).  wasm_eh_support.c, in the runtimes with exceptions, also
+   defines put_char_stderr; this one is for those without.  */
+
+int get_char (void) { return getchar (); }
+int get_int (void) { int x = 0; return scanf (" %d", &x) == 1 ? x : 0; }
+void put_char (int c) { putchar (c); }
+__attribute__ ((weak)) void put_char_stderr (int c) { fputc (c, stderr); }
+void put_int (int x) { printf ("%d", x); }
+void put_int_stderr (int x) { fprintf (stderr, "%d", x); }

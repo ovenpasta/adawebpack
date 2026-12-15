@@ -12,11 +12,10 @@
 
 --  wasi-libc's crt1 (_start -> __main_void) calls __main_argc_argv, defined
 --  in argv.o (wasi_argv.c), which calls Main below. Main runs the
---  binder-generated main and hands an exception escaping it to the last
---  chance handler: with single-phase WebAssembly exception handling the
---  raise machinery cannot detect that no handler exists, so the exception
---  would otherwise leave _start as a bare wasm exception, without the usual
---  "raised ..." message.
+--  binder-generated main (argc, argv, envp), which C code can't call: on
+--  WebAssembly, clang names a C function "main" with parameters
+--  __main_argc_argv. The binder's main itself reports the exceptions that
+--  nothing handles.
 
 with System;
 

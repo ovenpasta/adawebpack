@@ -21,10 +21,10 @@ int __gnat_backtrace (void **array, int size, void *exclude_min,
 }
 
 /* Terminate hook (normally from the binder/init.c), called by the last
-   chance handler after it has printed the unhandled exception.  WASI
-   programs are processes: exit with status 1, as upstream does.  Elsewhere
-   there is no process to exit, so trap. */
-#ifdef __wasi__
+   chance handler after it has printed the unhandled exception.  WASI and
+   Emscripten programs are processes: exit with status 1, as upstream does.
+   Elsewhere there is no process to exit, so trap. */
+#if defined (__wasi__) || defined (__EMSCRIPTEN__)
 #include <stdlib.h>
 void __gnat_unhandled_terminate (void) { exit (1); }
 #else

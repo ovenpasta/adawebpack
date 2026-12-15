@@ -454,8 +454,21 @@ EMCC_NUM_IO_UNITS= \
 # Integer_IO / Float_IO bodies are used.
 EMCC_LIBGNAT_UNITS = \
   s-crtl s-c_time a-calend i-cstrea s-fileio \
-  a-tigeau a-tienau a-tienio a-titest \
-  a-nuflra s-ransee a-tiinio a-tiflio
+  a-tigeau a-tienau a-tienio a-timoio a-titest \
+  a-nuflra s-ransee a-tiinio a-tiflio \
+  $(EMCC_PACK_UNITS)
+
+# Support for packed arrays whose components are neither a power of two bits
+# wide nor a whole number of bytes that the compiler handles inline.
+EMCC_PACK_UNITS = \
+  s-pack03 s-pack05 s-pack06 s-pack07 s-pack09 s-pack10 s-pack11 s-pack12 \
+  s-pack13 s-pack14 s-pack15 s-pack17 s-pack18 s-pack19 s-pack20 s-pack21 \
+  s-pack22 s-pack23 s-pack24 s-pack25 s-pack26 s-pack27 s-pack28 s-pack29 \
+  s-pack30 s-pack31 s-pack33 s-pack34 s-pack35 s-pack36 s-pack37 s-pack38 \
+  s-pack39 s-pack40 s-pack41 s-pack42 s-pack43 s-pack44 s-pack45 s-pack46 \
+  s-pack47 s-pack48 s-pack49 s-pack50 s-pack51 s-pack52 s-pack53 s-pack54 \
+  s-pack55 s-pack56 s-pack57 s-pack58 s-pack59 s-pack60 s-pack61 s-pack62 \
+  s-pack63
 
 # Spec-only libgnat units for the emcc RTS:
 #   s-osprim: body is forked (s-osprim__wasm_emcc.adb)
@@ -470,12 +483,14 @@ EMCC_LIBGNAT_SPEC_UNITS = s-osprim s-ficobl g-os_lib
 # personality C ABI (e.g. __gnat_setup_current_excep) matches exactly.  Subunit
 # bodies (a-exexpr/a-exextr/a-exexda/a-excach/a-exstat) are compiled with their
 # parent a-except, so they are excluded from the standalone .adb loop.
+# s-finpri: the fork has no exception handlers, so an exception raised by one
+# Finalize would keep the other objects from being finalized.
 # (s-excmac has no plain source - it is the EH_MECHANISM=-gcc variant
 # s-excmac__gcc, copied explicitly in the overlay below.)
 EMCC_EH_LIBGNAT_UNITS = \
   a-except a-exexpr a-exextr a-exexda a-excach a-exstat \
   s-except s-exctab s-excdeb s-soflin s-stache \
-  s-traent s-traceb s-trasym a-exctra s-addima a-elchha
+  s-traent s-traceb s-trasym a-exctra s-addima a-elchha s-finpri
 
 # Low-level C support files at the GNAT_SRC root (not under libgnat/),
 # compiled with emcc and linked into the emcc RTS.

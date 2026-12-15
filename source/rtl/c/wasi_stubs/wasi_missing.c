@@ -83,29 +83,36 @@ long __gnat_invalid_tzoff = 259273;
 /* Ada.Directories.Name_Case_Kind: Case_Sensitive.  */
 int __gnat_name_case_equivalence (void) { return 1; }
 
-/* Get_Immediate (File, Item, Available): return at once with Available
-   False when no input is ready.  Only the descriptor is polled, so input
-   already buffered in the FILE is seen on the next blocking read.  */
+/* Get_Immediate (File, Item, Available).  As in sysdep.c, only a terminal may
+   have no input ready: for it, return at once with Available False.  Only the
+   descriptor is polled, so input already buffered in the FILE is seen on the
+   next blocking read.  */
 
 #include <poll.h>
 
 void
 getc_immediate_nowait (FILE *stream, int *ch, int *end_of_file, int *avail)
 {
-  struct pollfd p = { .fd = fileno (stream), .events = POLLIN };
-  int c;
-
   *ch = 0;
   *end_of_file = 0;
-  if (poll (&p, 1, 0) <= 0)   /* nothing ready, or an error */
+  *avail = 0;
+
+  if (isatty (fileno (stream)))
     {
-      *avail = 0;
-      return;
+      struct pollfd p = { .fd = fileno (stream), .events = POLLIN };
+
+      if (poll (&p, 1, 0) <= 0)   /* nothing ready, or an error */
+        return;
     }
-  c = getc (stream);
-  *avail = 1;
-  *end_of_file = (c == EOF);
-  *ch = (c == EOF) ? 0 : c;
+
+  *ch = getc (stream);
+  if (*ch == EOF)
+    {
+      *ch = 0;
+      *end_of_file = 1;
+    }
+  else
+    *avail = 1;
 }
 
 /* ---- env.c pieces not covered by text_io_emcc_shim.c ----  */

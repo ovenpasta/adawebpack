@@ -6,7 +6,8 @@ generic GNAT-LLVM compiler.
 
 Native WebAssembly exception handling is supported: real Ada raise/catch across
 frames (with finalization and `Exception_Name`/`Message`/`Identity`) on the EH
-runtimes, built with `make wasm-emcc-eh` / `make wasm-eh`. The legacy
+runtimes, built with `make wasm-eh`, `make wasm-emcc-eh` and `make
+wasm-wasi-eh` (WASI). The legacy
 `try`/`catch` encoding is the default; `GNAT_WASM_EH=exnref` selects the
 standardized exnref encoding. See the code comments for details.
 
@@ -173,21 +174,39 @@ You will also need `wasm-ld`, the Web asssembly linker. You will find this:
 
  * Build the WebAssembly runtime packages.
 
-   There are two runtime variants:
+   There are three families of runtimes (see "Runtime variant comparison"
+   below):
 
-   **`rts-wasm`** - Ada's built-in TLSF allocator. Ada owns `malloc`/`free`/
-   `realloc`. Use for standalone WASM targets without Emscripten.
+   **`rts-wasm`, `rts-wasm-eh`** - standalone, with Ada's built-in TLSF
+   allocator. Ada owns `malloc`/`free`/`realloc`. Use for standalone WASM
+   targets without Emscripten.
 
-   **`rts-wasm-emcc`** - Delegates to Emscripten's dlmalloc. Ada, SDL, and the
-   C library all share one allocator with no WASM function-table conflicts.
-   Required for SDL3 and other Emscripten-linked examples.
+   **`rts-wasm-emcc`, `rts-wasm-emcc-eh`** - Delegates to Emscripten's
+   dlmalloc. Ada, SDL, and the C library all share one allocator with no WASM
+   function-table conflicts. Required for SDL3 and other Emscripten-linked
+   examples.
+
+   **`rts-wasm-wasi-eh`** - WASI programs (wasm32-wasip1) on wasi-libc, run by
+   node:wasi, wasmtime or wasmer.
+
+   The `-eh` runtimes have native WebAssembly exception handling; the others
+   are `No_Exception_Propagation`.
 
    ```
    cd gnat-llvm/llvm-interface
-   make wasm       # -> lib/gnat-llvm/wasm32/rts-wasm/
-   make wasm-emcc  # -> lib/gnat-llvm/wasm32/rts-wasm-emcc/
+   make wasm          # -> lib/gnat-llvm/wasm32/rts-wasm/
+   make wasm-eh       # -> lib/gnat-llvm/wasm32/rts-wasm-eh/
+   make wasm-emcc     # -> lib/gnat-llvm/wasm32/rts-wasm-emcc/
+   make wasm-emcc-eh  # -> lib/gnat-llvm/wasm32/rts-wasm-emcc-eh/
+   make wasm-wasi-eh WASI_SYSROOT=/path/to/wasi-sysroot
+                      # -> lib/gnat-llvm/wasm32/rts-wasm-wasi-eh/
    cd -
    ```
+
+   The emcc runtimes need `emcc` in `PATH`, the WASI one a wasi-libc sysroot
+   (for example the `wasi-sysroot` of wasi-sdk; the default is
+   `/usr/share/wasi-sysroot`). With `GNAT_WASM_EH=exnref`, the `-eh` targets
+   build the `-eh-exnref` runtimes instead.
 
    If your default Clang install uses the monolithic `clang-cpp` library:
 
@@ -221,19 +240,14 @@ You will also need `wasm-ld`, the Web asssembly linker. You will find this:
    ```
 
  * When `make` finishes, you will find the toolchain in
-   `gnat-llvm/llvm-interface/bin` and the packaged WASM runtime in
-   `gnat-llvm/llvm-interface/lib/gnat-llvm/wasm32/rts-wasm`.
+   `gnat-llvm/llvm-interface/bin` and the packaged WASM runtimes in
+   `gnat-llvm/llvm-interface/lib/gnat-llvm/wasm32/`.
 
  * Current verified Arch result:
    - a fresh out-of-tree build of `make build` succeeded with
      `LLVM_CONFIG=llvm-config-21` and `CLANG_LINK_LIB=':libclang-cpp.so.21.1'`
    - a fresh out-of-tree build of `make wasm` also succeeded with the same
      LLVM 21 selection plus `WASM_C_ALLOCATOR_EXPORTS=no`
-   - `Ada.Strings.Fixed` is intentionally not packaged in `rts-wasm` for now
-     because its current `wasm32` compile path in `llvm-gcc` still hits a
-     frontend assertion; see
-     `examples/tests/STRINGS_FIXED_REPORT.md`
-     for the current reduction and findings
 
  * Add the compiler tools to your `PATH`.
    ```
@@ -259,17 +273,21 @@ You will also need `wasm-ld`, the Web asssembly linker. You will find this:
 
 ## Runtime variant comparison
 
-The two WASM runtimes share a common source base but differ in several
-user-visible features:
+The WASM runtimes share a common source base but differ in several
+user-visible features. Each comes in a variant without exception
+propagation (`rts-wasm`, `rts-wasm-emcc`) and one with native WebAssembly
+exception handling (`-eh`), the latter in a legacy and an exnref encoding
+(`-eh-exnref`); WASI exists only with exception handling.
 
-| Feature | rts-wasm | rts-wasm-emcc |
-|---------|----------|---------------|
-| Allocator | Ada-owned TLSF (exports `malloc`/`free`/`realloc`) | Emscripten dlmalloc (Ada calls Emscripten's allocator) |
-| `Duration` size | 32-bit | 64-bit (nanosecond precision) |
-| `Ada.Calendar` | not available | available |
-| `System.OS_Primitives.Clock` | not available | available (`clock_gettime`) |
-| `delay` / `delay until` | not available | available (see note below) |
-| Requires Emscripten (`emcc`) | no | yes |
+| Feature | rts-wasm, rts-wasm-eh | rts-wasm-emcc, rts-wasm-emcc-eh | rts-wasm-wasi-eh |
+|---------|-----------------------|---------------------------------|------------------|
+| Allocator | Ada-owned TLSF (exports `malloc`/`free`/`realloc`) | Emscripten dlmalloc (Ada calls Emscripten's allocator) | wasi-libc's allocator |
+| `Duration` size | 32-bit | 64-bit (nanosecond precision) | 64-bit (nanosecond precision) |
+| `Ada.Calendar` | not available | available | available |
+| `System.OS_Primitives.Clock` | not available | available (`clock_gettime`) | available (`clock_gettime`) |
+| `delay` / `delay until` | not available | available (see note below) | available (blocks the program) |
+| File-based `Ada.Text_IO` and other file I/O | not available | available | available, in the directories the host preopens |
+| Requires | nothing | Emscripten (`emcc`) | a wasi-libc sysroot (bundled with the gnat_llvm Alire toolchain) |
 
 ### 32-bit Duration in rts-wasm
 
@@ -279,8 +297,8 @@ calendar body uses `Unchecked_Conversion` between `Duration` and a 64-bit
 integer, which fails if they differ in size). This is why `Ada.Calendar`
 is not included in `rts-wasm`.
 
-If your application uses `delay` statements or `Ada.Calendar`, use
-`rts-wasm-emcc`.
+If your application uses `delay` statements or `Ada.Calendar`, use an emcc
+runtime or the WASI one.
 
 ### Timed delay and Emscripten Asyncify
 
@@ -301,23 +319,38 @@ Per Emscripten's documentation, the overhead is typically around 50% in
 binary size when optimized (`-O3`). Applications that do not use `delay`
 can omit `-sASYNCIFY`.
 
+In `rts-wasm-wasi-eh`, `delay` sleeps through wasi-libc (`poll_oneoff`): the
+program blocks for the requested time, as a native program does.
+
 ## Runtime library features
 
-The Ada standard library units below are packaged in both `rts-wasm` and
-`rts-wasm-emcc` and are available without `--RTS=` tweaks. Where the two
-runtimes diverge - notably for file-based Text I/O - the per-runtime
-behaviour is called out in the relevant subsection.
+The Ada standard library units below are packaged in all the WASM runtimes
+and are available without `--RTS=` tweaks, unless said otherwise. Where
+the runtimes diverge - notably for file-based I/O - the subsection says so.
 
 ### Text I/O
 
-The two runtimes ship two different `Ada.Text_IO` surfaces. The integer and
-float Text_IO packages described below are the same in both.
+The standalone runtimes (`rts-wasm`, `rts-wasm-eh`) ship a stripped,
+console-only `Ada.Text_IO`. The emcc (`rts-wasm-emcc`, `rts-wasm-emcc-eh`)
+and WASI (`rts-wasm-wasi-eh`) runtimes ship the full upstream `Ada.Text_IO`
+with file I/O. The `-exnref` variants ship the same units as the others.
 
-#### `rts-wasm` - stripped, console-only
+| Unit | rts-wasm, rts-wasm-eh | emcc and WASI runtimes |
+|------|-----------------------|------------------------|
+| `Ada.Text_IO` | console only (no `Open` / `Create`) | full, with files |
+| `Text_IO.Integer_IO`, `Float_IO` (and `Ada.Integer_Text_IO`, `Ada.Float_Text_IO`) | yes (stripped, see below) | yes (upstream) |
+| `Text_IO.Modular_IO`, `Enumeration_IO`, `Fixed_IO`, `Decimal_IO` | no | yes |
+| `Ada.Sequential_IO`, `Ada.Direct_IO`, `Ada.Storage_IO` | no | yes |
+| `Ada.Streams.Stream_IO`, `Ada.Directories` | no | yes |
+| Ada 83 `Text_IO`, `Sequential_IO`, `Direct_IO`, `IO_Exceptions` | no | yes |
+| `Text_IO.Complex_IO`, `Bounded_IO`, `Unbounded_IO`, `Editing` | no | no |
+| `Ada.Wide_Text_IO`, `Ada.Wide_Wide_Text_IO` | no | no |
+
+#### `rts-wasm`, `rts-wasm-eh` - stripped, console-only
 
 `Ada.Text_IO` is shipped as a stripped, ZFP-style variant:
 
-- `Put`, `Put_Line`, `New_Line`, `Put (Character)` write to the JS/Emscripten
+- `Put`, `Put_Line`, `New_Line`, `Put (Character)` write to the JS
   console through `System.IO` (`__gnat_put_char` / `__gnat_put_string`).
 - `Get (Character)` is present for source compatibility but returns
   `ASCII.NUL`. There is no blocking console read in the browser; wire a JS
@@ -325,9 +358,9 @@ float Text_IO packages described below are the same in both.
 - No `File_Type`, no `Open` / `Create`, no file I/O. The standalone TLSF
   runtime has no libc and no virtual filesystem to back file objects.
 
-#### `rts-wasm-emcc` - full upstream `Ada.Text_IO` over Emscripten libc
+#### emcc and WASI runtimes - full upstream `Ada.Text_IO`
 
-The Emscripten variant ships the full upstream `Ada.Text_IO`:
+These runtimes ship the full upstream `Ada.Text_IO`:
 
 - `Create`, `Open`, `Close`, `Reset`, `Delete`, `Mode`, `Name`, `Form`.
 - `Put_Line (File, ...)`, `Get_Line (File, ...)`, `Put (File, ...)`, `Get
@@ -335,31 +368,29 @@ The Emscripten variant ships the full upstream `Ada.Text_IO`:
 - `Standard_Input` / `Standard_Output` / `Standard_Error` and the
   `Current_Input` / `Current_Output` / `Current_Error` set.
 
-Files are backed by Emscripten's libc on top of MEMFS by default. To
-populate the virtual filesystem with real assets at link time, pass
-`--preload-file <host-path>` or `--embed-file <host-path>` to the final
-`emcc` link command. To persist between runs in the browser, mount IDBFS
-from JS before the Ada main runs. MEMFS contents are otherwise ephemeral
-and disappear when the WASM module is torn down.
+With the emcc runtimes, files are backed by Emscripten's libc on top of
+MEMFS by default. To populate the virtual filesystem with real assets at
+link time, pass `--preload-file <host-path>` or `--embed-file <host-path>`
+to the final `emcc` link command. To persist between runs in the browser,
+mount IDBFS from JS before the Ada main runs; under node, linking with
+`-sNODERAWFS=1` uses the real filesystem. MEMFS contents are otherwise
+ephemeral and disappear when the WASM module is torn down.
 
-Behind the scenes the Emscripten runtime brings in upstream
-`System.File_IO`, `Interfaces.C_Streams`, `System.File_Control_Block`, and
-the standard `Get_Line` subunit. A small Emscripten-only C shim
-(`text_io_emcc_shim.c`) supplies the `__gnat_*` constants/wrappers that
-upstream normally pulls from `gcc/ada/sysdep.c` and `gcc/ada/cstreams.c`.
+With the WASI runtime, files are those of the directories the host
+preopens (for node:wasi, the `preopens` option; for wasmtime or wasmer,
+`--dir`).
 
-What is *not* included even in `rts-wasm-emcc`:
+Behind the scenes these runtimes bring in upstream `System.File_IO`,
+`Interfaces.C_Streams`, `System.File_Control_Block`, and the standard
+`Get_Line` subunit. A small C shim (`text_io_emcc_shim.c`), compiled into
+both, supplies the `__gnat_*` constants and wrappers that upstream
+normally pulls from `gcc/ada/sysdep.c` and `gcc/ada/cstreams.c`.
 
-- `Ada.Streams.Stream_IO` (uses the same `s-fileio` backbone, but not
-  packaged here yet).
-- `Ada.Wide_Text_IO`, `Ada.Wide_Wide_Text_IO`,
-  `Ada.Text_IO.Editing` / `Unbounded_IO` / `Enumeration_IO`.
-- `Ada.Directories`.
+#### Integer / Float Text I/O in `rts-wasm`, `rts-wasm-eh`
 
-#### Integer / Float Text I/O (both runtimes)
-
-`Ada.Integer_Text_IO` and `Ada.Float_Text_IO` are packaged as stripped
-generic instantiations:
+In the standalone runtimes, `Ada.Integer_Text_IO` and `Ada.Float_Text_IO`
+are packaged as stripped generic instantiations (the emcc and WASI
+runtimes use the upstream ones):
 
 - String-based `Put (To, Item, ...)` and `Get (From, Item, Last)` are
   available for both integer and floating-point types.
@@ -407,9 +438,7 @@ The container bodies are the upstream sources, used unchanged.
 - `Ada.Strings.Hash` is available, so container instantiations like
   `Indefinite_Hashed_Maps (Key_Type => String, ...)` work without a
   user-supplied hash function.
-- `Ada.Strings.Fixed` is intentionally not packaged in `rts-wasm` yet - its
-  `wasm32` compile path still hits a frontend assertion; see
-  `examples/tests/STRINGS_FIXED_REPORT.md`.
+- `Ada.Strings.Fixed` is available in all the runtimes.
 
 ## Usage with Docker
 
@@ -445,10 +474,13 @@ It could be handy to use docker.
 
  - tasks and protected objects are not supported
 
- - file-based `Ada.Text_IO` (`Open`, `Create`, `File_Type`, etc.) is
-   available only in the emcc runtimes over Emscripten's MEMFS/NODEFS/IDBFS;
-   `rts-wasm` ships only the stripped, console-only variant. See the "Text
-   I/O" subsection for details.
+ - file I/O (file-based `Ada.Text_IO`, `Sequential_IO`, `Direct_IO`,
+   `Stream_IO`, `Ada.Directories`) is available only in the emcc and WASI
+   runtimes; the standalone `rts-wasm` and `rts-wasm-eh` ship only a
+   console `Ada.Text_IO`. See the "Text I/O" subsection for details.
+
+ - `Ada.Wide_Text_IO`, `Ada.Wide_Wide_Text_IO`, `Text_IO.Editing`,
+   `Bounded_IO`, `Unbounded_IO` and `Complex_IO` are not packaged.
 
 ## License
 
